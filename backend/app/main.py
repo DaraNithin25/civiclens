@@ -181,11 +181,11 @@ def list_issues(category:Optional[str]=None,status:Optional[str]=None,severity:O
     if status: q=q.filter(Issue.status==status)
     if severity and severity in SEVERITIES: q=q.filter(Issue.severity==severity)
     if mine:
-        raise HTTPException(401,"Use /api/issues/mine for your reports")
+        raise HTTPException(401,"Use /api/my-issues for your reports")
     rows=q.all()
     rows.sort(key=lambda i:(0 if i.severity=="high" else 1 if i.severity=="medium" else 2,-s.query(Upvote).filter_by(issue_id=i.id).count(),i.created_at))
     return [public_issue(i,s) for i in rows]
-@app.get("/api/issues/mine")
+@app.get("/api/my-issues")
 def my_issues(u:User=Depends(user_required),s:Session=Depends(db)):
     return [public_issue(i,s,u) for i in s.query(Issue).filter_by(reporter_id=u.id).order_by(Issue.created_at.desc()).all()]
 @app.get("/api/issues/{issue_id}")
