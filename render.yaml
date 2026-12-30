@@ -25,8 +25,8 @@ services:
       - key: ADMIN_EMAIL
         sync: false
       - key: OPENAI_API_KEY
-        sync: false
+        value: ""
       - key: CORS_ORIGINS
-        sync: false
+        value: https://civiclens-daranith25.vercel.app,https://civiclens-git-main-daranith25.vercel.app
       - key: UPLOAD_DIR
         value: /opt/render/project/src/backend/uploads
