@@ -89,6 +89,11 @@ def user_required(creds:HTTPAuthorizationCredentials=Depends(bearer),s:Session=D
     u=s.get(User,int(uid))
     if not u: raise HTTPException(401,"Account not found")
     return u
+def optional_user(creds:HTTPAuthorizationCredentials=Depends(bearer),s:Session=Depends(db)):
+    if not creds: return None
+    try: uid=jwt.decode(creds.credentials,os.getenv("JWT_SECRET","dev-only-change-me"),algorithms=["HS256"])["sub"]
+    except Exception: return None
+    return s.get(User,int(uid))
 def admin_required(u:User=Depends(user_required)):
     if u.role!="admin": raise HTTPException(403,"Administrator access required")
     return u
@@ -180,13 +185,13 @@ def list_issues(category:Optional[str]=None,status:Optional[str]=None,severity:O
 def my_issues(u:User=Depends(user_required),s:Session=Depends(db)):
     return [public_issue(i,s,u) for i in s.query(Issue).filter_by(reporter_id=u.id).order_by(Issue.created_at.desc()).all()]
 @app.get("/api/issues/{issue_id}")
-def issue_detail(issue_id:int,u:Optional[User]=Depends(lambda:None),s:Session=Depends(db)):
+def issue_detail(issue_id:int,u:Optional[User]=Depends(optional_user),s:Session=Depends(db)):
     i=s.get(Issue,issue_id)
     if not i: raise HTTPException(404,"Issue not found")
     out=public_issue(i,s)
     out["timeline"]=[{"status":h.status,"note":h.note,"created_at":h.created_at.isoformat()} for h in s.query(StatusHistory).filter_by(issue_id=i.id).order_by(StatusHistory.created_at).all()]
     return out
-@app.get("/api/issues/nearby")
+@app.get("/api/nearby-issues")
 def nearby(category:str,latitude:float,longitude:float,u:User=Depends(user_required),s:Session=Depends(db)):
     if category not in CATEGORIES: raise HTTPException(422,"Invalid category")
     rows=s.query(Issue).filter(Issue.category==category,Issue.status!="Closed").all()
