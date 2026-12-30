@@ -165,7 +165,11 @@ async def classify(photo:UploadFile=File(...),u:User=Depends(user_required)):
 async def create_issue(title:str=Form(...),description:str=Form(""),category:str=Form(...),severity:str=Form(...),latitude:float=Form(...),longitude:float=Form(...),photo:UploadFile=File(...),u:User=Depends(user_required),s:Session=Depends(db)):
     if category not in CATEGORIES or severity not in SEVERITIES: raise HTTPException(422,"Invalid category or severity")
     if not (-90<=latitude<=90 and -180<=longitude<=180): raise HTTPException(422,"Invalid coordinates")
-    data=await photo.read(); saved=save_image(data)
+    data=await photo.read()
+    for existing in s.query(Issue).filter(Issue.category==category,Issue.status!="Closed").all():
+        if distance_m(latitude,longitude,existing.latitude,existing.longitude)<=50:
+            raise HTTPException(409,"A similar open report already exists within 50 metres (issue #"+str(existing.id)+")")
+    saved=save_image(data)
     i=Issue(title=title[:180],description=description[:5000],category=category,severity=severity,latitude=latitude,longitude=longitude,photo_path=saved,reporter_id=u.id)
     s.add(i); s.flush(); s.add(StatusHistory(issue_id=i.id,actor_id=u.id,status="Reported",note="Issue reported")); s.commit(); s.refresh(i)
     return public_issue(i,s,u)
@@ -188,7 +192,7 @@ def my_issues(u:User=Depends(user_required),s:Session=Depends(db)):
 def issue_detail(issue_id:int,u:Optional[User]=Depends(optional_user),s:Session=Depends(db)):
     i=s.get(Issue,issue_id)
     if not i: raise HTTPException(404,"Issue not found")
-    out=public_issue(i,s)
+    out=public_issue(i,s,u)
     out["timeline"]=[{"status":h.status,"note":h.note,"created_at":h.created_at.isoformat()} for h in s.query(StatusHistory).filter_by(issue_id=i.id).order_by(StatusHistory.created_at).all()]
     return out
 @app.get("/api/nearby-issues")
@@ -226,7 +230,7 @@ def update_status(issue_id:int,status:str=Form(...),note:str=Form(""),photo:Opti
         if u.id!=i.reporter_id: raise HTTPException(403,"Only the original reporter can review the fix")
         if i.status!="Fixed": raise HTTPException(409,"Only Fixed issues can be reviewed")
         if status=="Reopened":
-            i.status="Reopened"; s.add(StatusHistory(issue_id=i.id,actor_id=u.id,status="Reopened",note=note or "Fix rejected by reporter")); s.add(StatusHistory(issue_id=i.id,actor_id=u.id,status="Assigned",note="Returned to department queue"))
+            i.status="Reopened"
             # Persist final state as Reopened; admin re-assignment will move it to Assigned.
         else: i.status="Closed"
     else:
